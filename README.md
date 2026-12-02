@@ -349,3 +349,49 @@ Python 3.11.9, pytest 9.2.0, Windows 11 (25.11.2026). Wynik nie zależy od kolej
 * Test jednostkowy → `tests/unit/`, integracyjny → `tests/integration/`, scenariusz bezpieczeństwa → `tests/security/` – marker zostanie dodany automatycznie. Test umieszczony bezpośrednio w `tests/` trzeba oznaczyć dekoratorem (`@pytest.mark.unit` itd.); dzięki `--strict-markers` literówka w nazwie markera kończy się błędem.
 * Do logowania używaj `logged_in(USER)` z [tests/helpers.py](tests/helpers.py) – zwraca klienta z ciasteczkiem JWT (`base_url="https://testserver"`, bo ciasteczko ma flagę `Secure`).
 * Testy bezpieczeństwa powinny sprawdzać nie tylko kod odpowiedzi, ale też **brak skutku** ataku (stan bazy przed/po, zawartość `upload_dir`).
+
+---
+
+## Ciągła integracja (CI)
+
+[![CI](https://github.com/jakubdziewior/HomeworkDrop/actions/workflows/ci.yml/badge.svg)](https://github.com/jakubdziewior/HomeworkDrop/actions/workflows/ci.yml)
+
+**Narzędzie:** GitHub Actions.
+
+**Plik konfiguracyjny:** [.github/workflows/ci.yml](.github/workflows/ci.yml) (workflow o nazwie `CI`).
+
+### Kiedy uruchamia się pipeline
+
+| Zdarzenie | Opis |
+| :--- | :--- |
+| `push` | każde wypchnięcie commitów na dowolną gałąź |
+| `pull_request` | otwarcie pull requesta oraz każdy nowy commit w otwartym pull requeście |
+| `workflow_dispatch` | ręczne uruchomienie z zakładki **Actions** w GitHubie |
+
+### Jak działa
+
+Workflow składa się z jednego joba `Testy backendu (pytest)`, który wykonuje się na runnerze `ubuntu-latest` (maszyna z Linuxem udostępniana przez GitHub). Kolejne kroki:
+
+1. **Pobranie kodu** – akcja `actions/checkout` pobiera z repozytorium wersję kodu, której dotyczy push lub pull request.
+2. **Przygotowanie Pythona 3.11** – akcja `actions/setup-python` instaluje Pythona i włącza cache pakietów pip (klucz cache to zawartość `requirements.txt`, więc kolejne uruchomienia są szybsze).
+3. **Instalacja zależności** – `pip install -r requirements.txt` (biblioteki aplikacji oraz `pytest`).
+4. **Uruchomienie wszystkich testów** – `python -m pytest -v`, czyli to samo polecenie, którego używamy lokalnie. Testy korzystają z bazy SQLite w pamięci i katalogów tymczasowych, więc w CI nie jest potrzebna żadna baza danych, plik `.env` ani sekrety.
+5. **Zapisanie wyników testów** – raport `junit.xml` jest zapisywany jako artefakt `wyniki-testow` (krok wykonuje się zawsze, także gdy testy nie przejdą), można go pobrać ze strony uruchomienia.
+
+Wynik jest widoczny:
+* w zakładce **Actions** repozytorium (lista uruchomień, logi każdego kroku),
+* przy commicie (zielony znacznik – sukces, czerwony – błąd),
+* w pull requeście w sekcji **Checks** – jeśli choć jeden test nie przejdzie, krok „Uruchomienie wszystkich testów” kończy się błędem, cały workflow ma status *failure* i pull request jest oznaczony jako niespełniający testów.
+
+Dodatkowo:
+* workflow ma tylko uprawnienie `contents: read` (nie może niczego zmieniać w repozytorium),
+* nowszy push na tę samą gałąź anuluje poprzednie, jeszcze trwające uruchomienie (`concurrency`),
+* job ma limit czasu 15 minut (pełny zestaw testów trwa zwykle kilkanaście sekund).
+
+### Zalecany sposób pracy
+
+1. Nowe zmiany wprowadzamy na osobnej gałęzi i wypychamy ją (`git push`) – CI uruchamia się automatycznie.
+2. Otwieramy pull request do `main` – CI uruchamia się ponownie dla pull requesta.
+3. Pull request scalamy dopiero wtedy, gdy workflow `CI` ma status sukces.
+
+Przed wypchnięciem zmian można uruchomić lokalnie te same testy poleceniem `python -m pytest`.
