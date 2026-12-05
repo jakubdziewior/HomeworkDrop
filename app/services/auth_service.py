@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import User
 from app.schemas.auth import UserLoginRequest, UserRegisterRequest, UserResponse
 from app.security import hash_password, validate_password_strength, verify_password
@@ -72,24 +73,22 @@ def authenticate_user(db: Session, data: UserLoginRequest) -> UserResponse:
     return user_to_response(user)
 
 
-DEMO_USERS = [
-    {
-        "email": "p.zielinski@student.edu.pl",
-        "password": "HasloStudenta123!",
-        "full_name": "Piotr Zieliński",
-        "role": "student",
-    },
-    {
-        "email": "t.kaminski@uczelnia.edu.pl",
-        "password": "HasloProwadzacego123!",
-        "full_name": "dr Tomasz Kamiński",
-        "role": "teacher",
-    },
-]
-
-
 def seed_demo_users(db: Session) -> None:
     """Tworzy konta testowe (tylko w środowisku deweloperskim)."""
-    for demo in DEMO_USERS:
-        if not get_user_by_email(db, demo["email"]):
+    demo_accounts = [
+        {
+            "email": "p.zielinski@student.edu.pl",
+            "password": settings.DEMO_STUDENT_PASSWORD,
+            "full_name": "Piotr Zieliński",
+            "role": "student",
+        },
+        {
+            "email": "t.kaminski@uczelnia.edu.pl",
+            "password": settings.DEMO_TEACHER_PASSWORD,
+            "full_name": "dr Tomasz Kamiński",
+            "role": "teacher",
+        },
+    ]
+    for demo in demo_accounts:
+        if demo["password"] and not get_user_by_email(db, demo["email"]):
             register_user(db, UserRegisterRequest(**demo))

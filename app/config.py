@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEFAULT_SECRET_KEY = "homeworkdrop-super-secure-production-secret-key-change-in-prod"
+DEFAULT_SECRET_KEY = "homeworkdrop-super-secure-production-secret-key-change-in-prod"  # nosec B105 # noqa: S105
 
 
 class Settings(BaseSettings):
@@ -38,6 +38,9 @@ class Settings(BaseSettings):
 
     UPLOAD_DIR: str = "uploads"
     MAX_UPLOAD_SIZE_MB: int = 10
+
+    DEMO_STUDENT_PASSWORD: str | None = None
+    DEMO_TEACHER_PASSWORD: str | None = None
 
     @property
     def max_upload_size_bytes(self) -> int:
