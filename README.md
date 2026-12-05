@@ -370,13 +370,11 @@ Python 3.11.9, pytest 9.2.0, Windows 11 (25.11.2026). Wynik nie zależy od kolej
 
 ### Jak działa
 
-Workflow składa się z jednego joba `Testy backendu (pytest)`, który wykonuje się na runnerze `ubuntu-latest` (maszyna z Linuxem udostępniana przez GitHub). Kolejne kroki:
+Workflow składa się z trzech równoległych jobów na runnerze `ubuntu-latest`:
 
-1. **Pobranie kodu** – akcja `actions/checkout` pobiera z repozytorium wersję kodu, której dotyczy push lub pull request.
-2. **Przygotowanie Pythona 3.11** – akcja `actions/setup-python` instaluje Pythona i włącza cache pakietów pip (klucz cache to zawartość `requirements.txt`, więc kolejne uruchomienia są szybsze).
-3. **Instalacja zależności** – `pip install -r requirements.txt` (biblioteki aplikacji oraz `pytest`).
-4. **Uruchomienie wszystkich testów** – `python -m pytest -v`, czyli to samo polecenie, którego używamy lokalnie. Testy korzystają z bazy SQLite w pamięci i katalogów tymczasowych, więc w CI nie jest potrzebna żadna baza danych, plik `.env` ani sekrety.
-5. **Zapisanie wyników testów** – raport `junit.xml` jest zapisywany jako artefakt `wyniki-testow` (krok wykonuje się zawsze, także gdy testy nie przejdą), można go pobrać ze strony uruchomienia.
+1. **`Testy backendu (pytest)`** – pobiera kod, przygotowuje Pythona 3.11 z cache `pip`, instaluje `requirements.txt`, uruchamia `python -m pytest -v --junitxml=test-results/junit.xml` oraz zapisuje raport `wyniki-testow`.
+2. **`Kontrola bezpieczeństwa backendu (SAST i SCA)`** – instaluje `requirements.txt` i `requirements-security.txt`, a następnie uruchamia `bandit`, `ruff` oraz `pip-audit`.
+3. **`Kontrola zależności i kompilacja frontendu (SCA)`** – instaluje zależności w `frontend/` (`npm ci`), uruchamia `npm audit --audit-level=moderate` i weryfikuje budowanie Next.js (`npm run build`).
 
 Wynik jest widoczny:
 * w zakładce **Actions** repozytorium (lista uruchomień, logi każdego kroku),
@@ -395,3 +393,52 @@ Dodatkowo:
 3. Pull request scalamy dopiero wtedy, gdy workflow `CI` ma status sukces.
 
 Przed wypchnięciem zmian można uruchomić lokalnie te same testy poleceniem `python -m pytest`.
+
+---
+
+## Kontrola bezpieczeństwa (SAST i SCA)
+
+W projekcie wdrożono zautomatyzowaną statyczną analizę kodu (SAST) oraz skanowanie zewnętrznych zależności pod kątem znanych podatności (SCA). Lista narzędzi dla backendu wraz z dokładnymi wersjami znajduje się w pliku [requirements-security.txt](requirements-security.txt).
+
+### Wykorzystane narzędzia
+
+| Narzędzie | Kategoria | Analizowany obszar |
+| :--- | :--- | :--- |
+| **Bandit** (`1.9.4`) | Linter bezpieczeństwa (SAST) | Kod źródłowy backendu (`app/`, `run.py`) – wykrywanie niebezpiecznych konstrukcji, zakodowanych haseł, słabej kryptografii i błędnych konfiguracji |
+| **Ruff** (`0.17.6`) | Linter bezpieczeństwa i jakości (SAST) | Kod źródłowy backendu (`app/`, `run.py`) – reguły bezpieczeństwa `flake8-bandit` (`S`), wykrywanie błędów (`F`) oraz ostrzeżenia (`W`) |
+| **pip-audit** (`2.10.1`) | Analiza zależności (SCA) | Pakiety Pythona z plików `requirements.txt` oraz `requirements-security.txt` – weryfikacja wobec baz CVE/OSV |
+| **npm audit** | Analiza zależności (SCA) | Zależności JavaScript/TypeScript z pliku `frontend/package-lock.json` |
+
+### Jak uruchomić analizy lokalnie
+
+1. Zainstaluj narzędzia bezpieczeństwa dla Pythona (przy aktywnym `.venv`):
+   ```bash
+   pip install -r requirements-security.txt
+   ```
+
+2. Uruchom skanowanie kodu backendu (SAST):
+   ```bash
+   python -m bandit -r app run.py
+   python -m ruff check app run.py --select S,F,W
+   ```
+
+3. Uruchom skanowanie zależności backendowych i frontendowych (SCA):
+   ```bash
+   python -m pip_audit -r requirements.txt -r requirements-security.txt
+   cd frontend && npm audit --audit-level=moderate
+   ```
+
+### Co jest analizowane w projekcie
+
+* **Kod aplikacji Python:** katalog `app/` (konfiguracja, modele ORM, schematy Pydantic, routery API, middleware, usługi logiki biznesowej i walidacji plików) oraz skrypt uruchomieniowy `run.py`.
+* **Zależności backendowe:** wszystkie biblioteki produkcyjne i testowe z `requirements.txt` oraz narzędzia audytowe z `requirements-security.txt`.
+* **Zależności i kompilacja frontendu:** wszystkie paczki Node.js/Next.js zdefiniowane w `frontend/package.json` i `frontend/package-lock.json` oraz weryfikacja typów TypeScript podczas `npm run build`.
+
+### Kiedy narzędzia są uruchamiane w CI
+
+Kontrola bezpieczeństwa jest w pełni zintegrowana z potokiem GitHub Actions w pliku [.github/workflows/ci.yml](.github/workflows/ci.yml). Joby `Kontrola bezpieczeństwa backendu (SAST i SCA)` oraz `Kontrola zależności i kompilacja frontendu (SCA)` uruchamiają się automatycznie:
+* przy każdym zdarzeniu **`push`** na dowolną gałąź repozytorium,
+* przy każdym otwarciu lub aktualizacji **`pull_request`**,
+* przy ręcznym wyzwoleniu **`workflow_dispatch`** z zakładki Actions na GitHubie.
+
+Wykrycie podatności (błąd Bandit, reguła Ruff lub luka CVE w `pip-audit` / `npm audit`) przerywa pipeline ze statusem błędu. Szczegółowy raport ze skanowania i podjętych działań znajduje się w pliku [docs/Raport_kontroli_bezpieczenstwa_HomeworkDrop.md](docs/Raport_kontroli_bezpieczenstwa_HomeworkDrop.md).
