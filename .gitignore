@@ -46,6 +46,7 @@ htmlcov/
 junit.xml
 raport-testow.xml
 test-results/
+security-reports/
 
 # Node & Next.js
 frontend/node_modules/
